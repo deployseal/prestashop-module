@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  php-lint:
+    name: php -l (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # PrestaShop 8.x runs on PHP 7.2 to 8.1; PrestaShop 9.x on PHP 8.1 to 8.5.
+        php: ["7.2", "7.4", "8.1", "8.3", "8.4", "8.5"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          tools: none
+          coverage: none
+      - name: php -l on every module file
+        run: |
+          set -e
+          find deployseal -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  coding-standard:
+    name: PrestaShop coding standard (php-cs-fixer, prestashop/php-dev-tools)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer
+          coverage: none
+      - name: Install the development tools
+        run: composer install --no-interaction --no-progress
+      - name: php-cs-fixer (dry run)
+        run: vendor/bin/php-cs-fixer fix --dry-run --diff --using-cache=no
+
+  build:
+    name: Build module zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build zip (also checks index.php, the licence header and the _PS_VERSION_ guard)
+        shell: pwsh
+        run: ./build/build.ps1
+      - name: Check zip layout (forward slashes, module folder at the root)
+        run: |
+          unzip -l artifacts/deployseal-*.zip
+          unzip -Z1 artifacts/deployseal-*.zip | grep -v '^deployseal/' && exit 1 || true
+          unzip -Z1 artifacts/deployseal-*.zip | grep -q '^deployseal/deployseal.php$'
+          unzip -Z1 artifacts/deployseal-*.zip | grep -q '^deployseal/logo.png$'
+      - name: Upload zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployseal-module-zip
+          path: artifacts/deployseal-*.zip
+          if-no-files-found: error
+
+  e2e:
+    name: End to end (${{ matrix.image }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["prestashop/prestashop:9.2.1-apache", "prestashop/prestashop:8-apache"]
+    env:
+      PS_IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deployseal-module-zip
+          path: artifacts
+      - name: Start PrestaShop + MySQL (installs itself on first start)
+        run: docker compose up -d --wait --wait-timeout 1200
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright
+        working-directory: tests/e2e
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: verify.mjs
+        run: node tests/e2e/verify.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots-${{ strategy.job-index }}
+          path: artifacts/*.png
+          if-no-files-found: ignore
+      - name: PrestaShop logs on failure
+        if: failure()
+        run: docker compose logs --tail=200 prestashop

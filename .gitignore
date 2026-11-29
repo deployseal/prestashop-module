@@ -1,0 +1,6 @@
+/vendor/
+/tools/vendor/
+/artifacts/
+/tests/e2e/node_modules/
+composer.lock
+*.tmp.mjs

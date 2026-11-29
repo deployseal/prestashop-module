@@ -1,0 +1,75 @@
+# Local PrestaShop + MySQL for the end-to-end check (tests/e2e/verify.mjs).
+#
+#   ./build/build.ps1
+#   docker compose up -d --wait            # PrestaShop installs itself on first start (a few minutes)
+#   node tests/e2e/verify.mjs
+#   docker compose down -v
+#
+# PS_IMAGE picks the PrestaShop line under test, for example:
+#   PS_IMAGE=prestashop/prestashop:8-apache docker compose up -d --wait
+#
+# The module is NOT mounted: verify.mjs uploads the built zip through the back office's
+# Module Manager, as a shop owner would. Storefront: http://localhost:8200. PrestaShop 9 gives
+# the back office folder a random name at install; find it with
+#   docker exec deployseal-ps-prestashop-1 sh -c 'ls -d /var/www/html/admin*'
+# (test credentials below; this is a throwaway local shop).
+
+name: deployseal-ps
+
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: prestashop
+      MYSQL_DATABASE: prestashop
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pprestashop"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    volumes:
+      - ps-db:/var/lib/mysql
+
+  prestashop:
+    image: ${PS_IMAGE:-prestashop/prestashop:9.2.1-apache}
+    depends_on:
+      db:
+        condition: service_healthy
+    # The image's start script exits once after a successful first install (it tries to remove
+    # an install folder PrestaShop has already removed); the restart brings Apache up.
+    restart: unless-stopped
+    ports:
+      - "8200:8200"
+    environment:
+      DB_SERVER: db
+      DB_NAME: prestashop
+      DB_USER: root
+      DB_PASSWD: prestashop
+      DB_PREFIX: ps_
+      PS_INSTALL_AUTO: "1"
+      PS_ERASE_DB: "0"
+      PS_DOMAIN: localhost:8200
+      PS_FOLDER_ADMIN: admin
+      PS_LANGUAGE: en
+      PS_COUNTRY: GB
+      PS_ENABLE_SSL: "0"
+      PS_DEV_MODE: "0"
+      ADMIN_MAIL: admin@deployseal.test
+      ADMIN_PASSWD: Ds-e2e-Pass-2026
+    # The stub DeploySeal API that verify.mjs starts runs on the host; Linux runners need the
+    # host-gateway mapping that Docker Desktop provides by itself.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./docker/apache-8200.conf:/etc/apache2/conf-enabled/deployseal-8200.conf:ro
+      - ps-html:/var/www/html
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost:8200/ || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 90
+      start_period: 60s
+
+volumes:
+  ps-db:
+  ps-html:

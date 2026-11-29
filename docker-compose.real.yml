@@ -1,0 +1,19 @@
+# Override for tests/e2e/verify-real.mjs: also attaches the shop container to the Docker network of a
+# real DeploySeal API (default name ds-real), so the module's server-side inventory call reaches it by
+# container name. The network is created by whoever runs that API; this file never creates or
+# removes it.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.real.yml up -d --wait
+#   $env:DS_SEED = "...\seed.json"; node tests/e2e/verify-real.mjs
+#   docker compose -f docker-compose.yml -f docker-compose.real.yml down -v
+
+services:
+  prestashop:
+    networks:
+      - default
+      - ds-real
+
+networks:
+  ds-real:
+    name: ${DS_REAL_NETWORK:-ds-real}
+    external: true
