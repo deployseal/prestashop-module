@@ -94,7 +94,12 @@ export async function signIn(page, admin) {
   const tokenHref = await page.locator('a[href*="_token="]').first().getAttribute('href');
   const token = new URL(tokenHref, page.url()).searchParams.get('_token');
   assert(token, 'signed in but found no _token link: ' + page.url());
+  // PrestaShop 8 renames a back office folder called "admin" on its first visit, so the folder read
+  // before signing in can be stale: take it from the address the sign-in landed on.
+  const landed = new URL(page.url()).pathname.split('/').filter(Boolean)[0];
+  if (landed && /^admin/.test(landed)) admin = `${BASE}/${landed}`;
   return {
+    admin,
     symfonyPage: `${admin}/index.php/improve/modules/manage?_token=${token}`,
     configureUrl: `${admin}/index.php/improve/modules/manage/action/configure/deployseal?_token=${token}`,
   };

@@ -98,8 +98,9 @@ async function main() {
     // 1. Shop up, back office sign-in ----------------------------------------------------------------
     await waitForShop();
     ADMIN = await adminBase();
+    const { symfonyPage, configureUrl, admin } = await signIn(page, ADMIN);
+    ADMIN = admin;
     summary.admin = ADMIN;
-    const { symfonyPage, configureUrl } = await signIn(page, ADMIN);
     const save = makeSave(page, configureUrl);
     log('signed in to the back office');
 
