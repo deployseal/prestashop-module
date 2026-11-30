@@ -79,7 +79,16 @@ jobs:
           name: deployseal-module-zip
           path: artifacts
       - name: Start PrestaShop + MySQL (installs itself on first start)
-        run: docker compose up -d --wait --wait-timeout 1200
+        # Not --wait: the image's start script exits once after its first install and Docker
+        # restarts it, which --wait reports as a failure. Poll the storefront for 20 minutes.
+        run: |
+          docker compose up -d
+          for i in $(seq 1 240); do
+            if curl -fsS -o /dev/null http://localhost:8200/; then echo "shop up after $((i * 5)) seconds"; exit 0; fi
+            sleep 5
+          done
+          docker compose ps
+          exit 1
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
